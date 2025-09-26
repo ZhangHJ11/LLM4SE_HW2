@@ -1,10 +1,12 @@
 import sys
 import os
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem, QComboBox, QLineEdit, QMessageBox, QMenu
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem, QComboBox, QLineEdit, QMessageBox, QMenu, QSlider
 )
 from PyQt5.QtGui import QPixmap, QImage, QIcon
+from PyQt5.QtCore import Qt
 from PIL import Image
+from watermark import add_text_watermark, add_image_watermark
 
 SUPPORTED_FORMATS = ['.jpg', '.jpeg', '.png']
 
@@ -91,6 +93,46 @@ class MainWindow(QWidget):
         right.addWidget(QLabel('输出格式:'))
         right.addWidget(self.format_combo)
 
+        # 水印类型选择
+        right.addWidget(QLabel('水印类型:'))
+        self.watermark_type = QComboBox()
+        self.watermark_type.addItems(['无', '文本水印', '图片水印'])
+        self.watermark_type.currentIndexChanged.connect(self.update_watermark_ui)
+        right.addWidget(self.watermark_type)
+
+        # 文本水印控件
+        self.text_watermark_edit = QLineEdit()
+        self.text_watermark_edit.setPlaceholderText('输入水印文本')
+        self.text_opacity_label = QLabel('文本透明度:')
+        self.text_opacity_slider = QSlider(Qt.Horizontal)
+        self.text_opacity_slider.setRange(0, 100)
+        self.text_opacity_slider.setValue(50)
+        text_opacity_layout = QHBoxLayout()
+        text_opacity_layout.addWidget(self.text_opacity_slider)
+        right.addWidget(self.text_watermark_edit)
+        right.addWidget(self.text_opacity_label)
+        right.addLayout(text_opacity_layout)
+
+        # 图片水印控件
+        self.img_wm_btn = QPushButton('选择水印图片')
+        self.img_wm_btn.clicked.connect(self.select_watermark_image)
+        self.img_wm_path = ''
+        self.img_opacity_label = QLabel('图片透明度:')
+        self.img_opacity_slider = QSlider(Qt.Horizontal)
+        self.img_opacity_slider.setRange(0, 100)
+        self.img_opacity_slider.setValue(50)
+        img_opacity_layout = QHBoxLayout()
+        img_opacity_layout.addWidget(self.img_opacity_slider)
+        self.img_scale_label = QLabel('缩放比例:')
+        self.img_scale_slider = QSlider(Qt.Horizontal)
+        self.img_scale_slider.setRange(10, 200)
+        self.img_scale_slider.setValue(100)
+        right.addWidget(self.img_wm_btn)
+        right.addWidget(self.img_opacity_label)
+        right.addLayout(img_opacity_layout)
+        right.addWidget(self.img_scale_label)
+        right.addWidget(self.img_scale_slider)
+
         # 输出文件夹选择
         btn_output = QPushButton('选择输出文件夹')
         btn_output.clicked.connect(self.select_output_folder)
@@ -113,6 +155,21 @@ class MainWindow(QWidget):
         right.addWidget(btn_export)
         right.addStretch()
         layout.addLayout(right, 1)
+
+        self.update_watermark_ui()
+
+    def update_watermark_ui(self):
+        t = self.watermark_type.currentText()
+        # 文本水印控件
+        self.text_watermark_edit.setVisible(t == '文本水印')
+        self.text_opacity_label.setVisible(t == '文本水印')
+        self.text_opacity_slider.setVisible(t == '文本水印')
+        # 图片水印控件
+        self.img_wm_btn.setVisible(t == '图片水印')
+        self.img_opacity_label.setVisible(t == '图片水印')
+        self.img_opacity_slider.setVisible(t == '图片水印')
+        self.img_scale_label.setVisible(t == '图片水印')
+        self.img_scale_slider.setVisible(t == '图片水印')
 
     def import_images(self):
         files, _ = QFileDialog.getOpenFileNames(self, '选择图片', '', 'Images (*.png *.jpg *.jpeg)')
@@ -146,6 +203,11 @@ class MainWindow(QWidget):
             self.output_folder = folder
             self.output_label.setText(folder)
 
+    def select_watermark_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, '选择水印图片', '', 'Images (*.png *.jpg *.jpeg)')
+        if path:
+            self.img_wm_path = path
+
     def export_images(self):
         if not self.image_paths:
             QMessageBox.warning(self, '提示', '请先导入图片')
@@ -161,9 +223,26 @@ class MainWindow(QWidget):
         fmt = self.format_combo.currentText().lower()
         prefix = self.prefix_edit.text()
         suffix = self.suffix_edit.text()
+        watermark_type = self.watermark_type.currentText()
+        text_watermark = self.text_watermark_edit.text()
+        # 过滤UI标签内容，防止误入水印
+        for tip in ['更透明(0%)', '更不透明(100%)']:
+            text_watermark = text_watermark.replace(tip, '')
+        text_watermark = text_watermark.strip()
+        text_opacity = self.text_opacity_slider.value() / 100
+        img_watermark = self.img_wm_path
+        img_opacity = self.img_opacity_slider.value() / 100
+        img_scale = self.img_scale_slider.value() / 100
         for p in self.image_paths:
             try:
                 img = Image.open(p)
+                # 应用水印
+                if watermark_type == '文本水印' and text_watermark:
+                    img = add_text_watermark(img, text_watermark, opacity=text_opacity)
+                elif watermark_type == '图片水印' and img_watermark:
+                    # 始终重新打开水印图片，确保与主图独立
+                    wm_img = Image.open(img_watermark)
+                    img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale)
                 base = os.path.splitext(os.path.basename(p))[0]
                 ext = '.jpg' if fmt == 'jpeg' else '.png'
                 out_name = f"{prefix}{base}{suffix}{ext}"
