@@ -1,0 +1,107 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+*.egg
+*.log
+*.sqlite3
+*.db
+*.pot
+*.mo
+*.pkl
+*.h5
+*.bak
+*.tmp
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VSCode
+.vscode/
+
+# PyCharm
+.idea/
+*.iml
+
+# Windows
+*.lnk
+
+# Mac
+.AppleDouble
+.LSOverride
+
+# Test/coverage
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+
+# Distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Images/outputs
+photo/*.tmp
+photo/*.bak
+photo/*.log
+
+# Env
+.env
+.venv
+venv/
+ENV/
+env/
+
+# Others
+*.orig
+*.rej
+
+# System
+$RECYCLE.BIN/
+
+# Installer logs
+debug.log
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+
+# Backup files
+*~
+*.bak
+*.old
+*.orig
+*.save
+
+# PyInstaller
+*.spec
+
+# C extensions
+*.c
+*.cpp
+*.o
+*.a
+*.so
+
+# MyPy
+.mypy_cache/
+.dmypy.json
+
+# Pyre
+.pyre/
+
