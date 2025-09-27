@@ -224,11 +224,7 @@ class MainWindow(QWidget):
         prefix = self.prefix_edit.text()
         suffix = self.suffix_edit.text()
         watermark_type = self.watermark_type.currentText()
-        text_watermark = self.text_watermark_edit.text()
-        # 过滤UI标签内容，防止误入水印
-        for tip in ['更透明(0%)', '更不透明(100%)']:
-            text_watermark = text_watermark.replace(tip, '')
-        text_watermark = text_watermark.strip()
+        text_watermark = self.text_watermark_edit.text().strip()
         text_opacity = self.text_opacity_slider.value() / 100
         img_watermark = self.img_wm_path
         img_opacity = self.img_opacity_slider.value() / 100
