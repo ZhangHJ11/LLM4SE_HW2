@@ -34,11 +34,10 @@ def get_preset_position(image_size, wm_size, preset):
     else:
         return (img_w - wm_w - margin, img_h - wm_h - margin)
 
-def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, color=(255,255,255), position=None, position_preset=None):
+def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, color=(255,255,255), position=None, position_preset=None, use_exif_transpose=True):
     if not text:
         return image
-    # 自动矫正EXIF方向
-    image = ImageOps.exif_transpose(image)
+    # 不再做EXIF方向校正
     watermark = Image.new('RGBA', image.size, (0,0,0,0))
     draw = ImageDraw.Draw(watermark)
     if font_path and os.path.exists(font_path):
@@ -75,11 +74,9 @@ def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, c
     out = Image.alpha_composite(image.convert('RGBA'), watermark)
     return out
 
-def add_image_watermark(image, wm_img, opacity=1.0, scale=None, position=None, position_preset=None):
-    # 只对主图自动矫正EXIF方向
-    image = ImageOps.exif_transpose(image)
-    # 确保水印图片和主图不是同一个对象，并自动矫正EXIF方向
-    wm_img = ImageOps.exif_transpose(wm_img.copy())
+def add_image_watermark(image, wm_img, opacity=1.0, scale=None, position=None, position_preset=None, use_exif_transpose=True):
+    # 不再做EXIF方向校正
+    wm_img = wm_img.copy()
     if wm_img.mode != 'RGBA':
         wm_img = wm_img.convert('RGBA')
     # 默认缩放比例

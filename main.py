@@ -1,11 +1,11 @@
 import sys
 import os
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem, QComboBox, QLineEdit, QMessageBox, QMenu, QSlider
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem, QComboBox, QLineEdit, QMessageBox, QMenu, QSlider, QCheckBox
 )
 from PyQt5.QtGui import QPixmap, QImage, QIcon
 from PyQt5.QtCore import Qt
-from PIL import Image
+from PIL import Image, ImageOps
 from watermark import add_text_watermark, add_image_watermark
 
 SUPPORTED_FORMATS = ['.jpg', '.jpeg', '.png']
@@ -73,10 +73,17 @@ class MainWindow(QWidget):
         layout = QHBoxLayout(self)
         # 左侧：图片列表
         self.list_widget = ImageListWidget(drop_callback=self.handle_drop_paths)
+        self.list_widget.itemClicked.connect(self.update_preview)  # 绑定点击
         layout.addWidget(self.list_widget, 2)
 
         # 右侧：操作区
         right = QVBoxLayout()
+        # 预览区
+        self.preview_label = QLabel('预览')
+        self.preview_label.setAlignment(Qt.AlignCenter)
+        self.preview_label.setFixedSize(320, 320)
+        right.addWidget(self.preview_label)
+
         # 改为带菜单的导入按钮
         btn_import = QPushButton('导入图片/文件夹')
         menu = QMenu()
@@ -178,12 +185,13 @@ class MainWindow(QWidget):
         layout.addLayout(right, 1)
 
         self.update_watermark_ui()
+        self.list_widget.setCurrentRow(0)
+        self.update_preview()
 
     def set_watermark_position_preset(self, preset):
         self.position_preset = preset
         self.update_position_buttons()
-        # 可选：实时预览
-        # self.update_preview()
+        self.update_preview()
 
     def update_position_buttons(self):
         for k, btn in self.position_buttons.items():
@@ -201,6 +209,52 @@ class MainWindow(QWidget):
         self.img_opacity_slider.setVisible(t == '图片水印')
         self.img_scale_label.setVisible(t == '图片水印')
         self.img_scale_slider.setVisible(t == '图片水印')
+        self.update_preview()  # 实时刷新预览
+
+    def update_preview(self):
+        # 获取当前选中图片
+        row = self.list_widget.currentRow()
+        if row < 0 or row >= len(self.image_paths):
+            self.preview_label.clear()
+            self.preview_label.setText('预览')
+            return
+        img_path = self.image_paths[row]
+        try:
+            print(f"[DEBUG] 打开图片: {img_path}")
+            img = Image.open(img_path)
+            img = ImageOps.exif_transpose(img)  # 修正方向
+            print(f"[DEBUG] 原始图片尺寸: {img.size}, 模式: {img.mode}")
+            exif = img.getexif()
+            orientation = exif.get(0x0112, None) if exif else None
+            print(f"[DEBUG] EXIF orientation: {orientation}")
+            watermark_type = self.watermark_type.currentText()
+            text_watermark = self.text_watermark_edit.text().strip()
+            text_opacity = self.text_opacity_slider.value() / 100
+            img_watermark = self.img_wm_path
+            img_opacity = self.img_opacity_slider.value() / 100
+            img_scale = self.img_scale_slider.value() / 100
+            if watermark_type == '文本水印' and text_watermark:
+                img = add_text_watermark(img, text_watermark, opacity=text_opacity, position_preset=self.position_preset)
+            elif watermark_type == '图片水印' and img_watermark:
+                wm_img = Image.open(img_watermark)
+                wm_img = ImageOps.exif_transpose(wm_img)  # 修正水印方向
+                print(f"[DEBUG] 水印图片: {img_watermark}, 尺寸: {wm_img.size}, 模式: {wm_img.mode}")
+                wm_exif = wm_img.getexif()
+                wm_orientation = wm_exif.get(0x0112, None) if wm_exif else None
+                print(f"[DEBUG] 水印EXIF orientation: {wm_orientation}")
+                img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position_preset=self.position_preset)
+            # 缩放预览
+            preview_img = img.copy()
+            preview_img.thumbnail((320, 320))
+            if preview_img.mode != 'RGBA':
+                preview_img = preview_img.convert('RGBA')
+            data = preview_img.tobytes('raw', 'RGBA')
+            qimg = QImage(data, preview_img.width, preview_img.height, QImage.Format_RGBA8888)
+            pixmap = QPixmap.fromImage(qimg)
+            self.preview_label.setPixmap(pixmap)
+        except Exception as e:
+            print(f"[ERROR] 预览失败: {e}")
+            self.preview_label.setText('预览失败')
 
     def import_images(self):
         files, _ = QFileDialog.getOpenFileNames(self, '选择图片', '', 'Images (*.png *.jpg *.jpeg)')
@@ -227,6 +281,7 @@ class MainWindow(QWidget):
                 added += 1
         if added == 0 and paths:
             QMessageBox.warning(self, '提示', '未发现新图片或格式不支持')
+        self.update_preview()
 
     def select_output_folder(self):
         folder = QFileDialog.getExistingDirectory(self, '选择输出文件夹')
@@ -238,6 +293,7 @@ class MainWindow(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, '选择水印图片', '', 'Images (*.png *.jpg *.jpeg)')
         if path:
             self.img_wm_path = path
+            self.update_preview()
 
     def export_images(self):
         if not self.image_paths:
@@ -246,7 +302,6 @@ class MainWindow(QWidget):
         if not self.output_folder:
             QMessageBox.warning(self, '提示', '请选择输出文件夹')
             return
-        # 禁止导出到原文件夹
         for p in self.image_paths:
             if os.path.abspath(os.path.dirname(p)) == os.path.abspath(self.output_folder):
                 QMessageBox.warning(self, '错误', '禁止导出到原文件夹: ' + self.output_folder)
@@ -263,11 +318,12 @@ class MainWindow(QWidget):
         for p in self.image_paths:
             try:
                 img = Image.open(p)
-                # 应用水印
+                img = ImageOps.exif_transpose(img)  # 修正方向
                 if watermark_type == '文本水印' and text_watermark:
                     img = add_text_watermark(img, text_watermark, opacity=text_opacity, position_preset=self.position_preset)
                 elif watermark_type == '图片水印' and img_watermark:
                     wm_img = Image.open(img_watermark)
+                    wm_img = ImageOps.exif_transpose(wm_img)  # 修正水印方向
                     img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position_preset=self.position_preset)
                 base = os.path.splitext(os.path.basename(p))[0]
                 ext = '.jpg' if fmt == 'jpeg' else '.png'
@@ -294,6 +350,7 @@ class MainWindow(QWidget):
                 if ext in SUPPORTED_FORMATS:
                     all_paths.append(p)
         self.add_images_from_paths(all_paths)
+        self.update_preview()
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
