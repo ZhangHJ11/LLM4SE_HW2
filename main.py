@@ -254,6 +254,27 @@ class MainWindow(QWidget):
         self.img_opacity_slider.setVisible(t == '图片水印')
         self.img_scale_label.setVisible(t == '图片水印')
         self.img_scale_slider.setVisible(t == '图片水印')
+        # --- 滑块信号连接，保证实时刷新 ---
+        try:
+            self.text_opacity_slider.valueChanged.disconnect()
+        except Exception:
+            pass
+        self.text_opacity_slider.valueChanged.connect(self.update_preview)
+        try:
+            self.text_fontsize_slider.valueChanged.disconnect()
+        except Exception:
+            pass
+        self.text_fontsize_slider.valueChanged.connect(self.update_preview)
+        try:
+            self.img_opacity_slider.valueChanged.disconnect()
+        except Exception:
+            pass
+        self.img_opacity_slider.valueChanged.connect(self.update_preview)
+        try:
+            self.img_scale_slider.valueChanged.disconnect()
+        except Exception:
+            pass
+        self.img_scale_slider.valueChanged.connect(self.update_preview)
         self.update_preview()  # 实时刷新预览
 
     def update_preview(self):
@@ -377,6 +398,18 @@ class MainWindow(QWidget):
     def select_watermark_image(self):
         path, _ = QFileDialog.getOpenFileName(self, '选择水印图片', '', 'Images (*.png *.jpg *.jpeg)')
         if path:
+            # 校验尺寸
+            row = self.list_widget.currentRow()
+            if row < 0 or row >= len(self.image_paths):
+                QMessageBox.warning(self, '警告', '请先选择一张主图片')
+                return
+            main_img = Image.open(self.image_paths[row])
+            main_img = ImageOps.exif_transpose(main_img)
+            wm_img = Image.open(path)
+            wm_img = ImageOps.exif_transpose(wm_img)
+            if wm_img.width > main_img.width or wm_img.height > main_img.height:
+                QMessageBox.warning(self, '警告', '不允许水印图片大于原图')
+                return
             self.img_wm_path = path
             self.update_preview()
 
