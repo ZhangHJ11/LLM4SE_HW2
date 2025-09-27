@@ -100,6 +100,27 @@ class MainWindow(QWidget):
         self.watermark_type.currentIndexChanged.connect(self.update_watermark_ui)
         right.addWidget(self.watermark_type)
 
+        # --- 水印位置预设按钮 ---
+        right.addWidget(QLabel('水印位置:'))
+        self.position_preset = 'bottom_right'  # 默认右下
+        self.position_buttons = {}
+        pos_layout = QHBoxLayout()
+        for key, label in [
+            ('top_left', '左上'),
+            ('top_right', '右上'),
+            ('bottom_left', '左下'),
+            ('bottom_right', '右下'),
+            ('center', '中间')
+        ]:
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _, k=key: self.set_watermark_position_preset(k))
+            self.position_buttons[key] = btn
+            pos_layout.addWidget(btn)
+        right.addLayout(pos_layout)
+        self.update_position_buttons()
+        # --- end ---
+
         # 文本水印控件
         self.text_watermark_edit = QLineEdit()
         self.text_watermark_edit.setPlaceholderText('输入水印文本')
@@ -157,6 +178,16 @@ class MainWindow(QWidget):
         layout.addLayout(right, 1)
 
         self.update_watermark_ui()
+
+    def set_watermark_position_preset(self, preset):
+        self.position_preset = preset
+        self.update_position_buttons()
+        # 可选：实时预览
+        # self.update_preview()
+
+    def update_position_buttons(self):
+        for k, btn in self.position_buttons.items():
+            btn.setChecked(k == self.position_preset)
 
     def update_watermark_ui(self):
         t = self.watermark_type.currentText()
@@ -234,11 +265,10 @@ class MainWindow(QWidget):
                 img = Image.open(p)
                 # 应用水印
                 if watermark_type == '文本水印' and text_watermark:
-                    img = add_text_watermark(img, text_watermark, opacity=text_opacity)
+                    img = add_text_watermark(img, text_watermark, opacity=text_opacity, position_preset=self.position_preset)
                 elif watermark_type == '图片水印' and img_watermark:
-                    # 始终重新打开水印图片，确保与主图独立
                     wm_img = Image.open(img_watermark)
-                    img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale)
+                    img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position_preset=self.position_preset)
                 base = os.path.splitext(os.path.basename(p))[0]
                 ext = '.jpg' if fmt == 'jpeg' else '.png'
                 out_name = f"{prefix}{base}{suffix}{ext}"

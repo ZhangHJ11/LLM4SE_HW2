@@ -17,7 +17,24 @@ def get_default_font(font_size):
             continue
     return ImageFont.load_default()
 
-def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, color=(255,255,255), position=None):
+def get_preset_position(image_size, wm_size, preset):
+    margin = 10
+    img_w, img_h = image_size
+    wm_w, wm_h = wm_size
+    if preset == 'top_left':
+        return (margin, margin)
+    elif preset == 'top_right':
+        return (img_w - wm_w - margin, margin)
+    elif preset == 'bottom_left':
+        return (margin, img_h - wm_h - margin)
+    elif preset == 'bottom_right':
+        return (img_w - wm_w - margin, img_h - wm_h - margin)
+    elif preset == 'center':
+        return ((img_w - wm_w) // 2, (img_h - wm_h) // 2)
+    else:
+        return (img_w - wm_w - margin, img_h - wm_h - margin)
+
+def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, color=(255,255,255), position=None, position_preset=None):
     if not text:
         return image
     # 自动矫正EXIF方向
@@ -42,8 +59,11 @@ def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, c
         line_heights.append(h)
     total_height = sum(line_heights)
     max_width = max(line_widths) if line_widths else 0
+    # 位置预设
+    if position_preset:
+        x, y = get_preset_position(image.size, (max_width, total_height), position_preset)
     # 默认右下角，整体偏移
-    if not position:
+    elif not position:
         x = image.size[0] - max_width - 10
         y = image.size[1] - total_height - 10
     else:
@@ -55,7 +75,7 @@ def add_text_watermark(image, text, opacity=1.0, font_path=None, font_size=64, c
     out = Image.alpha_composite(image.convert('RGBA'), watermark)
     return out
 
-def add_image_watermark(image, wm_img, opacity=1.0, scale=None, position=None):
+def add_image_watermark(image, wm_img, opacity=1.0, scale=None, position=None, position_preset=None):
     # 只对主图自动矫正EXIF方向
     image = ImageOps.exif_transpose(image)
     # 确保水印图片和主图不是同一个对象，并自动矫正EXIF方向
@@ -77,7 +97,9 @@ def add_image_watermark(image, wm_img, opacity=1.0, scale=None, position=None):
         alpha = ImageEnhance.Brightness(alpha).enhance(opacity)
         wm_img.putalpha(alpha)
     # 位置
-    if not position:
+    if position_preset:
+        position = get_preset_position(image.size, wm_img.size, position_preset)
+    elif not position:
         position = (image.size[0] - wm_img.size[0] - 10, image.size[1] - wm_img.size[1] - 10)
     base = image.convert('RGBA')
     base.paste(wm_img, position, wm_img)
