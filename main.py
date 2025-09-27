@@ -1,13 +1,19 @@
 import sys
 import os
 from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem, QComboBox, QLineEdit, QMessageBox, QMenu, QSlider, QCheckBox
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QLabel, QFileDialog, QListWidgetItem,
+    QComboBox, QLineEdit, QMessageBox, QMenu, QSlider, QCheckBox, QInputDialog
 )
 from PyQt5.QtGui import QPixmap, QImage, QIcon
 from PyQt5.QtCore import Qt
 from PIL import Image, ImageOps
+try:
+    LANCZOS = Image.Resampling.LANCZOS
+except AttributeError:
+    LANCZOS = Image.LANCZOS
 from watermark import add_text_watermark, add_image_watermark
 from preview_widget import PreviewWidget
+from watermark_templates import add_template, delete_template, get_template, list_templates
 
 SUPPORTED_FORMATS = ['.jpg', '.jpeg', '.png']
 
@@ -136,11 +142,21 @@ class MainWindow(QWidget):
         self.text_opacity_slider = QSlider(Qt.Horizontal)
         self.text_opacity_slider.setRange(0, 100)
         self.text_opacity_slider.setValue(50)
+        # 新增：字体大小调节
+        self.text_fontsize_label = QLabel('字体大小:')
+        self.text_fontsize_slider = QSlider(Qt.Horizontal)
+        self.text_fontsize_slider.setRange(10, 200)
+        self.text_fontsize_slider.setValue(48)
+        fontsize_layout = QHBoxLayout()
+        fontsize_layout.addWidget(self.text_fontsize_slider)
+        # 修复：定义 text_opacity_layout
         text_opacity_layout = QHBoxLayout()
         text_opacity_layout.addWidget(self.text_opacity_slider)
         right.addWidget(self.text_watermark_edit)
         right.addWidget(self.text_opacity_label)
         right.addLayout(text_opacity_layout)
+        right.addWidget(self.text_fontsize_label)
+        right.addLayout(fontsize_layout)
 
         # 图片水印控件
         self.img_wm_btn = QPushButton('选择水印图片')
@@ -182,6 +198,25 @@ class MainWindow(QWidget):
         btn_export = QPushButton('导出图片')
         btn_export.clicked.connect(self.export_images)
         right.addWidget(btn_export)
+
+        # --- 模板管理区 ---
+        tmpl_layout = QHBoxLayout()
+        self.tmpl_combo = QComboBox()
+        self.tmpl_combo.setMinimumWidth(120)
+        self.refresh_template_list()
+        btn_load_tmpl = QPushButton('加载模板')
+        btn_save_tmpl = QPushButton('保存模板')
+        btn_del_tmpl = QPushButton('删除模板')
+        btn_load_tmpl.clicked.connect(self.load_template)
+        btn_save_tmpl.clicked.connect(self.save_template)
+        btn_del_tmpl.clicked.connect(self.delete_template)
+        tmpl_layout.addWidget(self.tmpl_combo)
+        tmpl_layout.addWidget(btn_load_tmpl)
+        tmpl_layout.addWidget(btn_save_tmpl)
+        tmpl_layout.addWidget(btn_del_tmpl)
+        right.addLayout(tmpl_layout)
+        # --- end ---
+
         right.addStretch()
         layout.addLayout(right, 1)
 
@@ -211,6 +246,8 @@ class MainWindow(QWidget):
         self.text_watermark_edit.setVisible(t == '文本水印')
         self.text_opacity_label.setVisible(t == '文本水印')
         self.text_opacity_slider.setVisible(t == '文本水印')
+        self.text_fontsize_label.setVisible(t == '文本水印')
+        self.text_fontsize_slider.setVisible(t == '文本水印')
         # 图片水印控件
         self.img_wm_btn.setVisible(t == '图片水印')
         self.img_opacity_label.setVisible(t == '图片水印')
@@ -241,6 +278,7 @@ class MainWindow(QWidget):
             watermark_type = self.watermark_type.currentText()
             text_watermark = self.text_watermark_edit.text().strip()
             text_opacity = self.text_opacity_slider.value() / 100
+            text_fontsize = self.text_fontsize_slider.value()
             img_watermark = self.img_wm_path
             img_opacity = self.img_opacity_slider.value() / 100
             img_scale = self.img_scale_slider.value() / 100
@@ -248,7 +286,7 @@ class MainWindow(QWidget):
             wm_offset = None
             if watermark_type == '文本水印' and text_watermark:
                 # 生成水印图片（文本水印大小与原图一致，预览时自动缩放）
-                wm_img = add_text_watermark(Image.new('RGBA', (orig_w, orig_h)), text_watermark, opacity=text_opacity, position_preset=None)
+                wm_img = add_text_watermark(Image.new('RGBA', (orig_w, orig_h)), text_watermark, opacity=text_opacity, font_size=text_fontsize, position_preset=None)
                 # 裁剪水印区域
                 bbox = wm_img.getbbox()
                 if bbox:
@@ -257,7 +295,7 @@ class MainWindow(QWidget):
                 wm_w = int(wm_img.width * scale_preview)
                 wm_h = int(wm_img.height * scale_preview)
                 if wm_w > 0 and wm_h > 0:
-                    wm_img = wm_img.resize((wm_w, wm_h), Image.LANCZOS)
+                    wm_img = wm_img.resize((wm_w, wm_h), LANCZOS)
                     data = wm_img.tobytes('raw', 'RGBA')
                     qimg = QImage(data, wm_img.width, wm_img.height, QImage.Format_RGBA8888)
                     wm_pixmap = QPixmap.fromImage(qimg)
@@ -268,12 +306,12 @@ class MainWindow(QWidget):
                 w = int(wm_img.width * img_scale)
                 h = int(wm_img.height * img_scale)
                 if w > 0 and h > 0:
-                    wm_img = wm_img.resize((w, h), Image.LANCZOS)
+                    wm_img = wm_img.resize((w, h), LANCZOS)
                     # 再按主图缩略比例缩放
                     wm_w = int(w * scale_preview)
                     wm_h = int(h * scale_preview)
                     if wm_w > 0 and wm_h > 0:
-                        wm_img = wm_img.resize((wm_w, wm_h), Image.LANCZOS)
+                        wm_img = wm_img.resize((wm_w, wm_h), LANCZOS)
                         if wm_img.mode != 'RGBA':
                             wm_img = wm_img.convert('RGBA')
                         data = wm_img.tobytes('raw', 'RGBA')
@@ -359,6 +397,7 @@ class MainWindow(QWidget):
         watermark_type = self.watermark_type.currentText()
         text_watermark = self.text_watermark_edit.text().strip()
         text_opacity = self.text_opacity_slider.value() / 100
+        text_fontsize = self.text_fontsize_slider.value()
         img_watermark = self.img_wm_path
         img_opacity = self.img_opacity_slider.value() / 100
         img_scale = self.img_scale_slider.value() / 100
@@ -383,7 +422,7 @@ class MainWindow(QWidget):
                     position = (pos_x, pos_y)
                     position_preset = None
                 if watermark_type == '文本水印' and text_watermark:
-                    img = add_text_watermark(img, text_watermark, opacity=text_opacity, position=position, position_preset=position_preset)
+                    img = add_text_watermark(img, text_watermark, opacity=text_opacity, font_size=text_fontsize, position=position, position_preset=position_preset)
                 elif watermark_type == '图片水印' and img_watermark:
                     wm_img = Image.open(img_watermark)
                     wm_img = ImageOps.exif_transpose(wm_img)  # 修正水印方向
@@ -398,6 +437,88 @@ class MainWindow(QWidget):
             except Exception as e:
                 QMessageBox.warning(self, '导出失败', f'{os.path.basename(p)}: {e}')
         QMessageBox.information(self, '完成', '图片导出完成！')
+
+    def refresh_template_list(self):
+        self.tmpl_combo.clear()
+        self.tmpl_combo.addItems(list_templates())
+
+    def collect_template_data(self):
+        # 收集所有水印相关参数
+        return {
+            'watermark_type': self.watermark_type.currentText(),
+            'text': self.text_watermark_edit.text(),
+            'text_opacity': self.text_opacity_slider.value(),
+            'text_fontsize': self.text_fontsize_slider.value(),
+            'img_wm_path': self.img_wm_path,
+            'img_opacity': self.img_opacity_slider.value(),
+            'img_scale': self.img_scale_slider.value(),
+            'position_preset': self.position_preset,
+            'custom_wm_offset': self.custom_wm_offset,
+            # 可扩展字体、颜色等
+        }
+
+    def apply_template_data(self, data):
+        if not data:
+            return
+        self.watermark_type.setCurrentText(data.get('watermark_type', '无'))
+        self.text_watermark_edit.setText(data.get('text', ''))
+        self.text_opacity_slider.setValue(data.get('text_opacity', 50))
+        self.text_fontsize_slider.setValue(data.get('text_fontsize', 48))
+        self.img_wm_path = data.get('img_wm_path', '')
+        self.img_opacity_slider.setValue(data.get('img_opacity', 50))
+        self.img_scale_slider.setValue(data.get('img_scale', 100))
+        self.position_preset = data.get('position_preset', 'bottom_right')
+        self.custom_wm_offset = data.get('custom_wm_offset', None)
+        self.update_position_buttons()
+        self.update_watermark_ui()
+
+    def save_template(self):
+        # 保存当前设置为模板
+        name, ok = QInputDialog.getText(self, '保存模板', '模板名称:')
+        if not ok or not name.strip():
+            return
+        t = self.watermark_type.currentText()
+        tmpl = {
+            'type': t,
+            'text': self.text_watermark_edit.text(),
+            'text_opacity': self.text_opacity_slider.value(),
+            'text_fontsize': self.text_fontsize_slider.value(),
+            'img_path': self.img_wm_path,
+            'img_opacity': self.img_opacity_slider.value(),
+            'img_scale': self.img_scale_slider.value(),
+            'position_preset': self.position_preset,
+            'custom_offset': self.custom_wm_offset
+        }
+        add_template(name, tmpl)
+        self.refresh_template_list()
+
+    def load_template(self):
+        # 加载模板
+        name = self.tmpl_combo.currentText()
+        if not name:
+            return
+        tmpl = get_template(name)
+        if not tmpl:
+            return
+        t = tmpl.get('type', '无')
+        self.watermark_type.setCurrentText(t)
+        self.text_watermark_edit.setText(tmpl.get('text', ''))
+        self.text_opacity_slider.setValue(tmpl.get('text_opacity', 50))
+        self.text_fontsize_slider.setValue(tmpl.get('text_fontsize', 48))
+        self.img_wm_path = tmpl.get('img_path', '')
+        self.img_opacity_slider.setValue(tmpl.get('img_opacity', 50))
+        self.img_scale_slider.setValue(tmpl.get('img_scale', 100))
+        self.position_preset = tmpl.get('position_preset', 'bottom_right')
+        self.custom_wm_offset = tmpl.get('custom_offset', None)
+        self.update_position_buttons()
+        self.update_watermark_ui()
+
+    def delete_template(self):
+        name = self.tmpl_combo.currentText()
+        if not name:
+            return
+        delete_template(name)
+        self.refresh_template_list()
 
     def handle_drop_paths(self, paths):
         all_paths = []

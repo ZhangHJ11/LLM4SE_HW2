@@ -1,0 +1,41 @@
+{
+  "文本水印1": {
+    "type": "文本水印",
+    "text": "123123",
+    "text_opacity": 50,
+    "text_fontsize": 48,
+    "img_path": "",
+    "img_opacity": 50,
+    "img_scale": 100,
+    "position_preset": "bottom_right",
+    "custom_offset": null
+  },
+  "文本水印2": {
+    "type": "文本水印",
+    "text": "123123123123",
+    "text_opacity": 50,
+    "text_fontsize": 138,
+    "img_path": "",
+    "img_opacity": 50,
+    "img_scale": 100,
+    "position_preset": null,
+    "custom_offset": [
+      75,
+      219
+    ]
+  },
+  "图片水印1": {
+    "type": "图片水印",
+    "text": "123123123123",
+    "text_opacity": 50,
+    "text_fontsize": 80,
+    "img_path": "D:/Python/LLM4SE_HW2/photo/证件照1.jpg",
+    "img_opacity": 50,
+    "img_scale": 100,
+    "position_preset": null,
+    "custom_offset": [
+      33,
+      45
+    ]
+  }
+}
