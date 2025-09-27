@@ -7,6 +7,7 @@ from PyQt5.QtGui import QPixmap, QImage, QIcon
 from PyQt5.QtCore import Qt
 from PIL import Image, ImageOps
 from watermark import add_text_watermark, add_image_watermark
+from preview_widget import PreviewWidget
 
 SUPPORTED_FORMATS = ['.jpg', '.jpeg', '.png']
 
@@ -67,6 +68,8 @@ class MainWindow(QWidget):
         self.resize(800, 500)
         self.image_paths = []
         self.output_folder = ''
+        self.custom_wm_offset = None  # 自定义水印位置
+        self.position_preset = 'bottom_right'  # 默认右下
         self.init_ui()
 
     def init_ui(self):
@@ -79,10 +82,9 @@ class MainWindow(QWidget):
         # 右侧：操作区
         right = QVBoxLayout()
         # 预览区
-        self.preview_label = QLabel('预览')
-        self.preview_label.setAlignment(Qt.AlignCenter)
-        self.preview_label.setFixedSize(320, 320)
-        right.addWidget(self.preview_label)
+        self.preview_label = None  # 占位，后面用preview_widget
+        self.preview_widget = PreviewWidget(self)
+        right.addWidget(self.preview_widget)
 
         # 改为带菜单的导入按钮
         btn_import = QPushButton('导入图片/文件夹')
@@ -109,7 +111,6 @@ class MainWindow(QWidget):
 
         # --- 水印位置预设按钮 ---
         right.addWidget(QLabel('水印位置:'))
-        self.position_preset = 'bottom_right'  # 默认右下
         self.position_buttons = {}
         pos_layout = QHBoxLayout()
         for key, label in [
@@ -188,8 +189,15 @@ class MainWindow(QWidget):
         self.list_widget.setCurrentRow(0)
         self.update_preview()
 
+    def on_watermark_dragged(self, offset):
+        # 拖拽后，切换为自定义坐标
+        self.custom_wm_offset = offset
+        self.position_preset = None
+        self.update_position_buttons()
+
     def set_watermark_position_preset(self, preset):
         self.position_preset = preset
+        self.custom_wm_offset = None
         self.update_position_buttons()
         self.update_preview()
 
@@ -212,49 +220,88 @@ class MainWindow(QWidget):
         self.update_preview()  # 实时刷新预览
 
     def update_preview(self):
-        # 获取当前选中图片
         row = self.list_widget.currentRow()
         if row < 0 or row >= len(self.image_paths):
-            self.preview_label.clear()
-            self.preview_label.setText('预览')
+            self.preview_widget.clear_images()
             return
         img_path = self.image_paths[row]
         try:
-            print(f"[DEBUG] 打开图片: {img_path}")
             img = Image.open(img_path)
-            img = ImageOps.exif_transpose(img)  # 修正方向
-            print(f"[DEBUG] 原始图片尺寸: {img.size}, 模式: {img.mode}")
-            exif = img.getexif()
-            orientation = exif.get(0x0112, None) if exif else None
-            print(f"[DEBUG] EXIF orientation: {orientation}")
+            img = ImageOps.exif_transpose(img)
+            orig_w, orig_h = img.width, img.height
+            preview_img = img.copy()
+            preview_img.thumbnail((320, 320))
+            prev_w, prev_h = preview_img.width, preview_img.height
+            scale_preview = min(prev_w / orig_w, prev_h / orig_h)
+            if preview_img.mode != 'RGBA':
+                preview_img = preview_img.convert('RGBA')
+            data = preview_img.tobytes('raw', 'RGBA')
+            qimg = QImage(data, preview_img.width, preview_img.height, QImage.Format_RGBA8888)
+            base_pixmap = QPixmap.fromImage(qimg)
             watermark_type = self.watermark_type.currentText()
             text_watermark = self.text_watermark_edit.text().strip()
             text_opacity = self.text_opacity_slider.value() / 100
             img_watermark = self.img_wm_path
             img_opacity = self.img_opacity_slider.value() / 100
             img_scale = self.img_scale_slider.value() / 100
+            wm_pixmap = None
+            wm_offset = None
             if watermark_type == '文本水印' and text_watermark:
-                img = add_text_watermark(img, text_watermark, opacity=text_opacity, position_preset=self.position_preset)
+                # 生成水印图片（文本水印大小与原图一致，预览时自动缩放）
+                wm_img = add_text_watermark(Image.new('RGBA', (orig_w, orig_h)), text_watermark, opacity=text_opacity, position_preset=None)
+                # 裁剪水印区域
+                bbox = wm_img.getbbox()
+                if bbox:
+                    wm_img = wm_img.crop(bbox)
+                # 缩放到预览比例
+                wm_w = int(wm_img.width * scale_preview)
+                wm_h = int(wm_img.height * scale_preview)
+                if wm_w > 0 and wm_h > 0:
+                    wm_img = wm_img.resize((wm_w, wm_h), Image.LANCZOS)
+                    data = wm_img.tobytes('raw', 'RGBA')
+                    qimg = QImage(data, wm_img.width, wm_img.height, QImage.Format_RGBA8888)
+                    wm_pixmap = QPixmap.fromImage(qimg)
             elif watermark_type == '图片水印' and img_watermark:
                 wm_img = Image.open(img_watermark)
-                wm_img = ImageOps.exif_transpose(wm_img)  # 修正水印方向
-                print(f"[DEBUG] 水印图片: {img_watermark}, 尺寸: {wm_img.size}, 模式: {wm_img.mode}")
-                wm_exif = wm_img.getexif()
-                wm_orientation = wm_exif.get(0x0112, None) if wm_exif else None
-                print(f"[DEBUG] 水印EXIF orientation: {wm_orientation}")
-                img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position_preset=self.position_preset)
-            # 缩放预览
-            preview_img = img.copy()
-            preview_img.thumbnail((320, 320))
-            if preview_img.mode != 'RGBA':
-                preview_img = preview_img.convert('RGBA')
-            data = preview_img.tobytes('raw', 'RGBA')
-            qimg = QImage(data, preview_img.width, preview_img.height, QImage.Format_RGBA8888)
-            pixmap = QPixmap.fromImage(qimg)
-            self.preview_label.setPixmap(pixmap)
+                wm_img = ImageOps.exif_transpose(wm_img)
+                # 先按导出时的比例缩放
+                w = int(wm_img.width * img_scale)
+                h = int(wm_img.height * img_scale)
+                if w > 0 and h > 0:
+                    wm_img = wm_img.resize((w, h), Image.LANCZOS)
+                    # 再按主图缩略比例缩放
+                    wm_w = int(w * scale_preview)
+                    wm_h = int(h * scale_preview)
+                    if wm_w > 0 and wm_h > 0:
+                        wm_img = wm_img.resize((wm_w, wm_h), Image.LANCZOS)
+                        if wm_img.mode != 'RGBA':
+                            wm_img = wm_img.convert('RGBA')
+                        data = wm_img.tobytes('raw', 'RGBA')
+                        qimg = QImage(data, wm_img.width, wm_img.height, QImage.Format_RGBA8888)
+                        wm_pixmap = QPixmap.fromImage(qimg)
+            # 计算水印位置
+            if wm_pixmap:
+                if self.custom_wm_offset:
+                    wm_offset = self.custom_wm_offset
+                else:
+                    pw, ph = prev_w, prev_h
+                    ww, wh = wm_pixmap.width(), wm_pixmap.height()
+                    pos = self.position_preset or 'bottom_right'
+                    if pos == 'top_left':
+                        wm_offset = (0, 0)
+                    elif pos == 'top_right':
+                        wm_offset = (pw - ww, 0)
+                    elif pos == 'bottom_left':
+                        wm_offset = (0, ph - wh)
+                    elif pos == 'bottom_right':
+                        wm_offset = (pw - ww, ph - wh)
+                    elif pos == 'center':
+                        wm_offset = ((pw - ww) // 2, (ph - wh) // 2)
+                    else:
+                        wm_offset = (pw - ww, ph - wh)
+            self.preview_widget.set_images(base_pixmap, wm_pixmap, wm_offset)
         except Exception as e:
-            print(f"[ERROR] 预览失败: {e}")
-            self.preview_label.setText('预览失败')
+            self.preview_widget.clear_images()
 
     def import_images(self):
         files, _ = QFileDialog.getOpenFileNames(self, '选择图片', '', 'Images (*.png *.jpg *.jpeg)')
@@ -319,12 +366,28 @@ class MainWindow(QWidget):
             try:
                 img = Image.open(p)
                 img = ImageOps.exif_transpose(img)  # 修正方向
+                orig_w, orig_h = img.width, img.height
+                # 计算自定义坐标（如果有）
+                position = None
+                position_preset = self.position_preset
+                if self.custom_wm_offset:
+                    # 预览缩略图大小
+                    preview_img = img.copy()
+                    preview_img.thumbnail((320, 320))
+                    prev_w, prev_h = preview_img.width, preview_img.height
+                    scale_preview = min(prev_w / orig_w, prev_h / orig_h)
+                    # 预览区的自定义坐标 -> 原图坐标
+                    offset_x, offset_y = self.custom_wm_offset
+                    pos_x = int(offset_x / scale_preview)
+                    pos_y = int(offset_y / scale_preview)
+                    position = (pos_x, pos_y)
+                    position_preset = None
                 if watermark_type == '文本水印' and text_watermark:
-                    img = add_text_watermark(img, text_watermark, opacity=text_opacity, position_preset=self.position_preset)
+                    img = add_text_watermark(img, text_watermark, opacity=text_opacity, position=position, position_preset=position_preset)
                 elif watermark_type == '图片水印' and img_watermark:
                     wm_img = Image.open(img_watermark)
                     wm_img = ImageOps.exif_transpose(wm_img)  # 修正水印方向
-                    img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position_preset=self.position_preset)
+                    img = add_image_watermark(img, wm_img, opacity=img_opacity, scale=img_scale, position=position, position_preset=position_preset)
                 base = os.path.splitext(os.path.basename(p))[0]
                 ext = '.jpg' if fmt == 'jpeg' else '.png'
                 out_name = f"{prefix}{base}{suffix}{ext}"
