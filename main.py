@@ -17,6 +17,8 @@ from watermark_templates import add_template, delete_template, get_template, lis
 
 SUPPORTED_FORMATS = ['.jpg', '.jpeg', '.png']
 
+# pyinstaller --noconfirm --onefile --windowed --add-data "watermark_templates.json;." main.py
+
 class ImageItem(QListWidgetItem):
     def __init__(self, img_path):
         super().__init__()
